@@ -33,6 +33,7 @@ BENCHMARK_STATUS_FILE = "benchmark_status.json"
 BENCHMARK_RTX_CONFIG_PREFIX = "benchmark-rtx-"
 RTX_CONFIG_PATHS_ENV = "DXVK_RTX_CONFIG_FILE"
 ASYNC_COMPILATION_ENV = "RTX_ENABLE_ASYNC_COMPILATION"
+SCENE_MODE_RESIDENCY = {"per-frame": "false", "gpu": "true"}
 BENCHMARK_BLOCKING_OPTIONS = {
     "rtx.initializer.asyncShaderFinalizing",
     "rtx.shader.enableAsyncCompilation",
@@ -142,20 +143,10 @@ def normalize_arch(value: object, label: str = "architecture") -> str:
     raise RuntimeError(f"invalid {label}: {value!r}; expected win64 or arm64")
 
 
-def java_executable() -> str:
-    java_home = os.environ.get("JAVA_HOME")
-    if java_home:
-        executable = "java.exe" if os.name == "nt" else "java"
-        candidate = Path(java_home) / "bin" / executable
-        if candidate.exists():
-            return str(candidate)
-    return "java"
-
-
 def java_runtime_arch() -> str | None:
     try:
         result = subprocess.run(
-            [java_executable(), "-XshowSettings:properties", "-version"],
+            [machine.java_executable(), "-XshowSettings:properties", "-version"],
             capture_output=True,
             check=False,
             text=True,
@@ -202,7 +193,7 @@ def verify_jvm_matches_arch(arch: str) -> None:
         return
     raise RuntimeError(
         f"benchmark arch {arch} does not match the JVM architecture {jvm_raw} "
-        f"reported by {java_executable()}; the native SDK and JNI bridge must "
+        f"reported by {machine.java_executable()}; the native SDK and JNI bridge must "
         "match the JVM. On ARM64 runners install Microsoft Build of OpenJDK 21 "
         "(ARM64) and remove any x64 Adoptium JDK or stale JAVA_HOME; see "
         "tools/docs/BENCHMARKING.md."
@@ -1079,6 +1070,7 @@ def detect_java_home() -> Path | None:
 
 def gradle_env() -> dict[str, str]:
     env = os.environ.copy()
+    env.pop("RTXREMIX_SCENE_MODE", None)
     if not env.get("JAVA_HOME"):
         java_home = detect_java_home()
         if java_home:
@@ -1115,15 +1107,15 @@ def validate_benchmark_user_conf() -> None:
 
 
 @contextmanager
-def benchmark_rtx_config_env() -> Iterator[dict[str, str]]:
+def benchmark_rtx_config_env(scene_mode: str | None = None) -> Iterator[dict[str, str]]:
     """Stage startup-only RTX overrides for one measured benchmark process.
 
-    DXVK_RTX_CONFIG_FILE replaces the default rtx.conf lookup, so the game
-    directory's rtx.conf must be listed first. The temporary file is listed
-    second and therefore wins only for its two shader-compilation keys.
+    For scene comparisons use one file. With two layers setting gpuResidentScene
+    the runtime can resolve the first value even when its merged config logs the second.
     """
     benchmark_dir = util.RUN_DIR / "benchmark"
     benchmark_dir.mkdir(parents=True, exist_ok=True)
+    env = gradle_env()
     temporary = tempfile.NamedTemporaryFile(
         mode="w",
         encoding="utf-8",
@@ -1135,17 +1127,21 @@ def benchmark_rtx_config_env() -> Iterator[dict[str, str]]:
     benchmark_config = Path(temporary.name)
     try:
         with temporary:
+            if scene_mode is not None:
+                residency = SCENE_MODE_RESIDENCY[scene_mode]
+                baseline = (util.PROJECT_DIR / "packaging" / "rtx.conf").read_text(encoding="utf-8")
+                temporary.write(re.sub(r"(?m)^[ \t]*rtx\.gpuResidentScene\s*=.*$", "", baseline))
+                temporary.write(f"\nrtx.gpuResidentScene = {residency}\n")
+                env["RTXREMIX_SCENE_MODE"] = scene_mode
+                env[RTX_CONFIG_PATHS_ENV] = str(benchmark_config.resolve())
+                print(f"Scene mode: {scene_mode} (rtx.gpuResidentScene={residency})")
+            else:
+                paths = ((util.RUN_DIR / "rtx.conf").resolve(), benchmark_config.resolve())
+                env[RTX_CONFIG_PATHS_ENV] = ",".join(str(path) for path in paths)
             temporary.write(BENCHMARK_RTX_CONFIG)
         validate_benchmark_user_conf()
-        env = gradle_env()
-        # Environment overrides are stronger than Remix Config layers. Do not
-        # let an inherited developer setting silently re-enable async compile.
+        # Environment overrides are stronger than Remix config layers.
         env[ASYNC_COMPILATION_ENV] = "false"
-        config_paths = (
-            (util.RUN_DIR / "rtx.conf").resolve(),
-            benchmark_config.resolve(),
-        )
-        env[RTX_CONFIG_PATHS_ENV] = ",".join(str(path) for path in config_paths)
         yield env
     finally:
         unlink_retry(benchmark_config)
@@ -1947,6 +1943,7 @@ def benchmark_run_plan(args) -> dict[str, Any]:
     screenshots = _configured_screenshots(config)
     return {
         "dryRun": bool(getattr(args, "dry_run", False)),
+        "sceneMode": getattr(args, "scene_mode", None),
         "world": selection.world,
         "worldVersion": str(config.get("worldVersion") or ""),
         "worldPath": str(selection.world_path),
@@ -4078,7 +4075,7 @@ def run_client_once(
     proc: client.GameProcess | None = None
     try:
         with (
-            benchmark_rtx_config_env() as benchmark_env,
+            benchmark_rtx_config_env(config.get("sceneMode")) as benchmark_env,
             stdout_path.open("w", encoding="utf-8", errors="replace") as out,
             stderr_path.open("w", encoding="utf-8", errors="replace") as err,
             started_client(
@@ -4674,6 +4671,9 @@ def run_benchmark(args) -> Path | None:
     tools = tracy_tools(sdk_dll, required=sdk_variant == "tracy")
     sdk = sdk_metadata(sdk_dll, sdk_variant)
     config = config_for_run(config, ci=args.ci, tracy_enabled=bool(sdk.get("tracyEnabled")))
+    scene_mode = getattr(args, "scene_mode", None)
+    if scene_mode:
+        config["sceneMode"] = scene_mode
     runs = args.runs or (int(config.get("runs") or 3) if args.ci else 1)
     write_sdk_version(sdk)
 
@@ -4811,7 +4811,7 @@ def run_benchmark(args) -> Path | None:
         config=config,
         summary=summary,
         notes=args.note or "",
-        tags=list(args.tag or []),
+        tags=list(args.tag or []) + ([f"scene-{scene_mode}"] if scene_mode else []),
         source={"type": "ci" if args.ci else "local"},
         outcome=outcome,
     )

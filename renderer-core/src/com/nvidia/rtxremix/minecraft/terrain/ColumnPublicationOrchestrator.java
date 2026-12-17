@@ -14,6 +14,7 @@ import com.nvidia.rtxremix.core.terrain.TerrainProfile;
 import com.nvidia.rtxremix.core.terrain.TerrainSectionData;
 import com.nvidia.rtxremix.core.terrain.TerrainSectionSnapshot;
 import com.nvidia.rtxremix.minecraft.RenderOrigin;
+import com.nvidia.rtxremix.minecraft.SceneMode;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstance;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstanceStore;
 import com.nvidia.rtxremix.minecraft.asset.RemixMesh;
@@ -379,7 +380,8 @@ public final class ColumnPublicationOrchestrator {
                 }
                 return;
             }
-            if (cursor.staged && cursor.nextActivation >= cursor.installedPages.size()) {
+            if (cursor.staged && (SceneMode.CURRENT == SceneMode.PER_FRAME
+                    || cursor.nextActivation >= cursor.installedPages.size())) {
                 finishInstall(cursor);
                 activeInstall = null;
                 installedColumns++;
@@ -415,8 +417,12 @@ public final class ColumnPublicationOrchestrator {
                 try (TerrainProfile.Scope scope = TerrainProfile.begin("createInstance")) {
                     scope.meshCategory(category);
                     RemixInstanceStore.get().create(instance);
-                    submitPage(result.owner, instance, api);
-                    nativeCallStats.instanceAdded();
+                    if (SceneMode.CURRENT == SceneMode.PER_FRAME) {
+                        instance.setCategoryFlags(categoryFlags);
+                    } else {
+                        submitPage(result.owner, instance, api);
+                        nativeCallStats.instanceAdded();
+                    }
                 }
                 cursor.installedPages.add(
                         new InstalledMeshPage(instance, category, categoryFlags));
@@ -521,8 +527,9 @@ public final class ColumnPublicationOrchestrator {
         markForRebuildIfLive(result, cursor.failed || cursor.rollbackFailed);
     }
 
-    public int resubmitHiddenInstances(RemixAPI api) {
-        if (!retainedInstancesHidden) return 0;
+    /** Only published pages participate. Retained instances need this walk only after hiding. */
+    public int submitActivePages(RemixAPI api) {
+        if (SceneMode.CURRENT != SceneMode.PER_FRAME && !retainedInstancesHidden) return 0;
         int drawCalls = 0;
         for (ColumnRenderState state : renderColumns.values()) {
             for (int i = 0; i < state.activePages.size(); i++) {
@@ -538,7 +545,7 @@ public final class ColumnPublicationOrchestrator {
     }
 
     public void hideRetainedInstances(RemixAPI api) {
-        if (api == null) return;
+        if (api == null || SceneMode.CURRENT == SceneMode.PER_FRAME) return;
         for (ColumnRenderState state : renderColumns.values()) {
             for (InstalledMeshPage page : state.activePages) {
                 RemixInstance instance = page.instance;

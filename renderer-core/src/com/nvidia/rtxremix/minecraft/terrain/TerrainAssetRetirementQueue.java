@@ -4,6 +4,7 @@
  */
 package com.nvidia.rtxremix.minecraft.terrain;
 
+import com.nvidia.rtxremix.minecraft.SceneMode;
 import com.nvidia.rtxremix.minecraft.asset.RemixInstance;
 import com.nvidia.rtxremix.minecraft.asset.RemixMesh;
 
@@ -203,7 +204,7 @@ public final class TerrainAssetRetirementQueue {
                 RemixInstance instance = retiredInstance.instance();
                 if (!instance.isDeleted()) {
                     instance.destroy();
-                    nativeCalls.instanceRemoved();
+                    if (SceneMode.CURRENT != SceneMode.PER_FRAME) nativeCalls.instanceRemoved();
                     destroyed++;
                 }
                 retiredInstances.removeFirst();

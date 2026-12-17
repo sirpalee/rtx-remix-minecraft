@@ -771,6 +771,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Remix graphics tier to pin for this run; overrides the merged render.preset setting",
     )
+    p.add_argument(
+        "--scene-mode",
+        choices=runner.SCENE_MODE_RESIDENCY,
+        help="benchmark per-frame draws with GPU residency off or Minecraft's current GPU-resident scene (default)",
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser(

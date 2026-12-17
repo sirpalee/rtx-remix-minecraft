@@ -34,7 +34,8 @@ public final class RenderOrigin {
     public static final int GRID = 512;
 
     private static final boolean ENABLED =
-            Boolean.parseBoolean(System.getProperty("rtxremix.renderOrigin", "true"));
+            SceneMode.CURRENT == SceneMode.GPU
+                    && Boolean.parseBoolean(System.getProperty("rtxremix.renderOrigin", "true"));
 
     /** Moves the runtime's world origin. */
     @FunctionalInterface

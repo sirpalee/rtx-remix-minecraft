@@ -708,12 +708,7 @@ public class ChunkManager {
 
         try (TerrainProfile.Scope traversalScope =
                      TerrainProfile.begin("draw traversal")) {
-            // Remix keeps a scene instance until it is explicitly removed, and every terrain
-            // instance is submitted at the point it is created or mutated, so re-submitting the
-            // whole set each frame only re-asserts state the runtime already holds. The one case
-            // that does need it is resurrection: hideRetainedInstances() removes every instance,
-            // leaving handles inactive until something submits them again.
-            drawCalls += columnPublication.resubmitHiddenInstances(api);
+            drawCalls += columnPublication.submitActivePages(api);
 
             for (TerrainState.ChunkColumn column : terrain.columns()) {
                 if (!terrain.isColumnWithinLightCullRange(column.cx, column.cz)) {

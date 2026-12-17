@@ -48,6 +48,35 @@ def options_value(options: str, key: str) -> str | None:
     return None
 
 
+@pytest.mark.parametrize(("mode", "resident"), [("per-frame", "false"), ("gpu", "true")])
+def test_benchmark_scene_mode_stays_in_one_run(mode, resident, tmp_path, monkeypatch):
+    monkeypatch.setattr(util, "RUN_DIR", tmp_path)
+    monkeypatch.setattr(util, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("RTXREMIX_SCENE_MODE", "per-frame")
+    (tmp_path / "packaging").mkdir()
+    baseline = tmp_path / "packaging" / "rtx.conf"
+    original = "rtx.gpuResidentScene = true\nrtx.sceneScale = 0.01\n"
+    baseline.write_text(original, encoding="utf-8")
+    args = cli.build_parser().parse_args(["run", "--scene-mode", mode])
+    with runner.benchmark_rtx_config_env(args.scene_mode) as env:
+        assert env["RTXREMIX_SCENE_MODE"] == mode
+        override = Path(env[runner.RTX_CONFIG_PATHS_ENV])
+        contents = override.read_text(encoding="utf-8")
+        assert contents.count("rtx.gpuResidentScene") == 1
+        assert f"rtx.gpuResidentScene = {resident}" in contents
+        assert "rtx.sceneScale = 0.01" in contents
+        assert runner.BENCHMARK_RTX_CONFIG in contents
+    assert "RTXREMIX_SCENE_MODE" not in runner.gradle_env()
+    assert not override.exists()
+    assert baseline.read_text(encoding="utf-8") == original
+
+
+def test_interactive_launch_has_no_scene_mode():
+    with pytest.raises(SystemExit) as error:
+        cli.build_parser().parse_args(["launch", "--scene-mode", "per-frame"])
+    assert error.value.code == 2
+
+
 class RunnerTests(unittest.TestCase):
     @pytest.fixture(autouse=True)
     def _launcher(self, fake_launcher: FakeLauncher) -> None:

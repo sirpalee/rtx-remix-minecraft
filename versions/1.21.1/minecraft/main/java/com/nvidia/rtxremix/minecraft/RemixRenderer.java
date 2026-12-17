@@ -373,6 +373,11 @@ public class RemixRenderer {
             Map<String, String> configOverrides = new LinkedHashMap<>();
             configOverrides.put(CrashReportTags.OPTION, crashReportTags);
             configOverrides.putAll(extraOverrides);
+            if (SceneMode.REQUESTED != null
+                    && configOverrides.containsKey("rtx.gpuResidentScene")) {
+                throw new IllegalArgumentException("Remove rtx.gpuResidentScene from "
+                        + "RTXREMIX_EXTRA_RTXCONF when using --scene-mode");
+            }
 
             RemixRendererSession.OpenResult opened = RemixRendererSession.open(
                     dllPath,
@@ -382,6 +387,11 @@ public class RemixRenderer {
                     configOverrides);
             rendererSession = opened.session();
             remixApi = rendererSession.api();
+            if (SceneMode.REQUESTED != null) {
+                String residency = remixApi.getConfigVariableResolved("rtx.gpuResidentScene");
+                SceneMode.CURRENT.verifyResidency(residency);
+                LOGGER.info("Benchmark scene mode {} (rtx.gpuResidentScene={})", SceneMode.CURRENT, residency);
+            }
             if (!opened.crashDirectorySet()) {
                 LOGGER.warn("{} is too long a path for the bridge's crash files; they go to "
                         + "crash\\ under the working directory, {}",

@@ -6,6 +6,43 @@ produce timing, JFR, Tracy, and dashboard artifacts.
 Fixtures (worlds, cameras, per-world config, fetching) have their own guide:
 [Benchmark Fixtures](BENCHMARK_FIXTURES.md).
 
+## Comparing scene submission
+
+Compare the pre-0.7 submission style with Minecraft's current renderer using
+the same world, camera, preset, and pinned SDK. Each run starts a fresh client
+and tags the result with its scene mode.
+Save other work first. The benchmark runner stops all `java.exe`, `javaw.exe`,
+and `capture.exe` processes on the machine. Interactive `launch` skips this cleanup.
+
+```batch
+tools\rtx.bat run --scene-mode per-frame --preset high --runs 3
+tools\rtx.bat run --scene-mode gpu --preset high --runs 3 --no-build
+tools\rtx.bat open
+```
+
+If Windows reports a crash in `OpenAL.dll` after recording, run
+`$env:ALSOFT_DRIVERS = 'null'` in a fresh PowerShell session before both
+commands. This keeps the sound engine running with silent output. Check for
+`OpenAL initialized on device No Output` in the game log. Close the session
+when done.
+
+| Mode | Terrain and rigid entities | GPU-resident scene |
+| --- | --- | --- |
+| `per-frame` | Call `DrawInstance` for every published page and captured part each frame | Off |
+| `gpu` (default) | Add, update and remove retained instances as they change | On |
+
+Only `run` accepts `--scene-mode`. Interactive launches and normal gameplay
+always use Minecraft's current renderer.
+Each explicit mode uses a temporary copy of `packaging/rtx.conf`. Check the
+`Benchmark scene mode` line in the game log for the resolved value. With the
+default benchmark exit setting, scene comparisons close Minecraft through its
+client lifecycle after recording so Remix can shut down with the window.
+
+Compare screenshots and scene counts before comparing timings. The per-frame
+baseline keeps the world origin fixed and recreates changing materials with
+the same hash. Prefer a fixture near world zero. Both modes use the current
+runtime's mesh creation and BLAS preparation.
+
 ## Quick Start
 
 The shipped configuration pins a demo world with a recorded `benchmark`

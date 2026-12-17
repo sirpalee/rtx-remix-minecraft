@@ -12,6 +12,7 @@ import platform
 import re
 import socket
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, cast
 
 from . import gpu_telemetry, util
@@ -48,8 +49,20 @@ def _ps_json(command: str) -> Any:
         return None
 
 
+def java_executable() -> str:
+    java_home = os.environ.get("JAVA_HOME")
+    if java_home:
+        executable = "java.exe" if os.name == "nt" else "java"
+        candidate = Path(java_home) / "bin" / executable
+        if candidate.exists():
+            return str(candidate)
+    return "java"
+
+
 def _java_version() -> str:
-    result = util.run(["java", "-version"], capture=True, check=False, encoding=locale.getencoding(), errors="replace")
+    result = util.run(
+        [java_executable(), "-version"], capture=True, check=False, encoding=locale.getencoding(), errors="replace"
+    )
     text = ((result.stderr or "") + (result.stdout or "")).splitlines()
     return text[0] if text else ""
 

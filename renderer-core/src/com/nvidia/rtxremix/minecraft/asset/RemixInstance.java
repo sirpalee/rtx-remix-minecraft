@@ -8,6 +8,7 @@ import com.nvidia.rtxremix.InstanceInfoBlendEXT;
 import com.nvidia.rtxremix.RemixAPI;
 import com.nvidia.rtxremix.RemixBridge;
 import com.nvidia.rtxremix.Transform;
+import com.nvidia.rtxremix.minecraft.SceneMode;
 
 /**
  * Wraps a renderable mesh instance: a reference to a {@link RemixMesh}, a
@@ -89,11 +90,20 @@ public class RemixInstance extends RemixAssetBase {
     }
 
     /**
-     * Retained-scene submission for render-thread-only hot paths. Unchanged visible
-     * instances require no native call.
+     * Per-frame draws keep the inactive sentinel, so hiding and destruction never
+     * remove a native instance. Retained draws only submit changes.
      */
     public void drawFast(RemixAPI api) {
-        submitRetained(api);
+        if (mesh == null || mesh.isDeletedFast()) {
+            throw new IllegalStateException("Trying to submit RemixInstance(hash=0x"
+                    + Long.toHexString(hash) + ") with no live mesh");
+        }
+        if (SceneMode.CURRENT == SceneMode.PER_FRAME) {
+            api.drawInstance(mesh.getHandleFast(), transform.matrix,
+                    categoryFlags, doubleSided ? 1 : 0, pNextChain());
+        } else {
+            submitRetained(api);
+        }
     }
 
     /**
@@ -109,11 +119,6 @@ public class RemixInstance extends RemixAssetBase {
     }
 
     private void submitRetained(RemixAPI api) {
-        if (mesh == null || mesh.isDeletedFast()) {
-            throw new IllegalStateException("Trying to submit retained RemixInstance(hash=0x"
-                    + Long.toHexString(hash) + ") with no live mesh");
-        }
-
         if (handle == INACTIVE_HANDLE) {
             replaceNativeHandle(addSceneInstance(api));
             sceneInfoDirty = false;

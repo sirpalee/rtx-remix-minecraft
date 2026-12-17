@@ -13,6 +13,7 @@ import com.google.gson.JsonParser;
 import com.nvidia.rtxremix.minecraft.MinecraftPlatform;
 import com.nvidia.rtxremix.minecraft.MinecraftRuntime;
 import com.nvidia.rtxremix.minecraft.RemixRenderer;
+import com.nvidia.rtxremix.minecraft.SceneMode;
 import com.nvidia.rtxremix.minecraft.profiling.PerformanceTimer;
 import com.nvidia.rtxremix.minecraft.profiling.ProfileScope;
 import com.nvidia.rtxremix.minecraft.terrain.ChunkManager;
@@ -281,6 +282,10 @@ public class BenchmarkController {
                 ? Math.max(0, config.get("postResultExitDelaySeconds").getAsInt())
                 : 0;
         exitMode = config.has("exitMode") ? sanitizeExitMode(config.get("exitMode").getAsString()) : "halt";
+        // System.exit skips the client and window close callbacks that shut down Remix.
+        if (SceneMode.REQUESTED != null && "systemExit".equals(exitMode)) {
+            exitMode = "clientStop";
+        }
         benchmarkWorldVersion = config.has("worldVersion")
                 ? config.get("worldVersion").getAsString()
                 : "";
@@ -601,6 +606,11 @@ public class BenchmarkController {
     }
 
     private void exitProcess() {
+        if ("clientStop".equals(exitMode)) {
+            LOGGER.info("Benchmark complete, closing Minecraft through the client lifecycle");
+            Minecraft.getInstance().stop();
+            return;
+        }
         if ("systemExit".equals(exitMode)) {
             LOGGER.info("exitOnComplete=true, exiting JVM through System.exit(0)...");
             System.out.flush();
@@ -1005,6 +1015,7 @@ public class BenchmarkController {
         if (exitOnComplete) {
             waitForProfilersBeforeExit();
             exitProcess();
+            return;
         }
         restoreWorldSavingAfterBenchmark();
     }

@@ -6,6 +6,7 @@ package com.nvidia.rtxremix.minecraft.asset;
 
 import com.nvidia.rtxremix.MaterialInfo;
 import com.nvidia.rtxremix.RemixAPI;
+import com.nvidia.rtxremix.minecraft.SceneMode;
 
 import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
@@ -48,7 +49,18 @@ public class RemixMaterial extends RemixAssetBase {
                 throw new IllegalStateException("Cannot update a material that is not alive");
             }
             newInfo.hash = hash;
-            api.updateMaterial(handle, newInfo);
+            if (SceneMode.CURRENT == SceneMode.GPU) {
+                api.updateMaterial(handle, newInfo);
+            } else {
+                // The non-resident runtime uses the supplied hash as the mesh's material handle.
+                if (handle != hash) {
+                    throw new IllegalStateException("Expected a hash-based material handle");
+                }
+                api.destroyMaterial(handle);
+                if (api.createMaterial(newInfo) != handle) {
+                    throw new IllegalStateException("Recreating a material changed its handle");
+                }
+            }
             materialInfo = newInfo;
             Reference.reachabilityFence(newInfo);
         } finally {

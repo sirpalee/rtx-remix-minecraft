@@ -34,6 +34,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ColumnPublicationOrchestratorTest {
 
     @Test
+    void restoringHiddenTerrainSubmitsPublishedPagesOnlyOnce() throws Exception {
+        ColumnPublicationOrchestrator manager = manager();
+        TrackingInstance active = new TrackingInstance(false);
+        TrackingInstance staged = new TrackingInstance(false);
+        try {
+            Object owner = markColumnDirty(manager, 2, -3, 1 << TerrainCategory.SOLID);
+            pages(owner, "activePages").add(newInstalledPage(active, TerrainCategory.SOLID, 0));
+            Object cursor = newCursor(newDetachedResult(2, -3));
+            addPage(cursor, staged, TerrainCategory.SOLID, 0);
+            set(manager, "activeInstall", cursor);
+            set(manager, "retainedInstancesHidden", true);
+            assertEquals(1, manager.submitActivePages(null));
+            assertArrayEquals(new float[]{32, 0, -48}, active.submittedTranslation);
+            assertEquals(0, manager.submitActivePages(null));
+            assertEquals(1, active.drawCalls);
+            assertEquals(0, staged.drawCalls);
+        } finally {
+            set(manager, "activeInstall", null);
+            staged.destroy();
+            manager.destroy();
+        }
+    }
+
+    @Test
     void oneInstallPassPublishesMultipleCompletedColumnsWithoutNativeWork() throws Exception {
         ColumnPublicationOrchestrator manager = manager();
         try {
